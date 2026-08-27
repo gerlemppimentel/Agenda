@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agenda - Astryx + Recorrência</title>
+<style>
+  :root{--bg:#f6f7fb;--card:#fff;--text:#0f141e;--muted:#6b7288;--line:#e8eaf1;--accent:#4f6af0;--accent2:#a855f7;--radius:20px;--radius-sm:12px;--shadow:0 8px 30px rgba(15,20,30,.06)}
+  *{box-sizing:border-box;font-family:Inter,system-ui,sans-serif}body{margin:0;background:var(--bg);color:var(--text)}
+  header{padding:20px;max-width:1250px;margin:0 auto;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+ .logo{display:flex;gap:12px;align-items:center;font-weight:800}.logo i{width:36px;height:36px;border-radius:12px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;color:#fff}
+ .toolbar{display:flex;gap:8px;background:var(--card);padding:6px;border-radius:999px;border:1px solid var(--line);box-shadow:var(--shadow)}
+ .btn{border:0;background:transparent;padding:8px 14px;border-radius:999px;cursor:pointer;font-weight:600;color:var(--muted)}.btn.active{background:var(--text);color:#fff}.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
+ .wrap{max-width:1250px;margin:0 auto;padding:0 20px 40px;display:grid;grid-template-columns:300px 1fr;gap:18px} @media(max-width:900px){.wrap{grid-template-columns:1fr}}
+ .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}.mini{padding:18px}.stack{display:flex;flex-direction:column;gap:10px}
+  input,textarea,select{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:12px;outline:0;font-size:14px}
+ .main-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap;gap:10px}
+ .day-grid,.week-grid{display:grid;grid-template-columns:60px 1fr}.week-grid{grid-template-columns:60px repeat(7,1fr)}
+ .hours{border-right:1px solid var(--line);background:#fafafc}.hours div{height:60px;padding:6px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)}
+ .slots{position:relative}.slot{height:60px;border-bottom:1px solid var(--line)}.slot:hover{background:#f9f9ff}
+ .event{position:absolute;left:6px;right:6px;border-radius:10px;padding:6px 8px;font-size:12px;cursor:pointer;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 4px 12px rgba(79,106,240,.25)}
+ .event.recur{outline:2px dashed #fff;outline-offset:-3px;opacity:.92}
+ .month-grid{display:grid;grid-template-columns:repeat(7,1fr)}.week-head{background:#fafafc;border-bottom:1px solid var(--line);padding:8px;text-align:center;font-size:12px;font-weight:700}
+ .month-cell{min-height:110px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:6px}.dot{margin-top:4px;background:#eef0ff;color:var(--accent);font-size:10px;padding:3px 6px;border-radius:999px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><i>A</i> Agenda Astryx</div>
+  <div class="toolbar"><button class="btn" onclick="changeDate(-1)">‹</button><div id="currentLabel" class="btn" style="color:var(--text)"></div><button class="btn" onclick="changeDate(1)">›</button></div>
+  <div class="toolbar"><button id="b-day" class="btn active" onclick="setView('day')">Dia</button><button id="b-week" class="btn" onclick="setView('week')">Semana</button><button id="b-month" class="btn" onclick="setView('month')">Mês</button></div>
+</header>
+<div class="wrap">
+  <div class="card mini">
+    <h3 style="margin:0 0 10px;font-size:12px;text-transform:uppercase;color:var(--muted);letter-spacing:.05em">Novo registro</h3>
+    <div class="stack">
+      <input id="title" placeholder="Título">
+      <input id="date" type="date">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><input id="start" type="time" value="09:00"><input id="end" type="time" value="10:00"></div>
+      <select id="repeat"><option value="none">Não repete</option><option value="weekly">Repete toda semana (mesmo dia da semana)</option></select>
+      <textarea id="desc" rows="2" placeholder="Descrição"></textarea>
+      <button class="btn primary" onclick="saveEvent()">Salvar</button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+        <button class="btn" style="border:1px solid var(--line)" onclick="exportJSON()">Exportar JSON</button>
+        <button class="btn" style="border:1px solid var(--line)" onclick="exportICS()">Exportar ICS</button>
+      </div>
+      <label class="btn" style="border:1px dashed var(--line);text-align:center">Importar JSON <input id="import" type="file" accept=".json" hidden onchange="importJSON(event)"></label>
+    </div>
+    <div id="list" style="margin-top:18px"></div>
+  </div>
+  <div class="card main"><div class="main-head"><strong id="viewTitle"></strong><div style="display:flex;gap:8px"><span id="count" style="font-size:12px;color:var(--muted)"></span><button class="btn" onclick="clearAll()" style="color:#ef4444">Limpar</button></div></div><div id="view"></div></div>
+</div>
+<script>
+let view='day', current=new Date(), events=JSON.parse(localStorage.getItem('astryx_agenda_v2')||'[]');
+function save(){localStorage.setItem('astryx_agenda_v2',JSON.stringify(events))}
+function setView(v){view=v;document.querySelectorAll('#b-day,#b-week,#b-month').forEach(b=>b.classList.remove('active'));document.getElementById('b-'+v).classList.add('active');render()}
+function changeDate(d){if(view==='day')current.setDate(current.getDate()+d);else if(view==='week')current.setDate(current.getDate()+d*7);else current.setMonth(current.getMonth()+d);render()}
+function fmt(d){return d.toISOString().slice(0,10)}
+function occursOn(ev, isoDate){
+  if(ev.date===isoDate) return true;
+  if(ev.repeat==='weekly'){
+    const base=new Date(ev.date+'T12:00:00'); const target=new Date(isoDate+'T12:00:00');
+    if(target < base) return false;
+    return base.getDay()===target.getDay();
+  }
+  return false;
+}
+function getEventsForDate(iso){ return events.filter(e=>occursOn(e,iso)).map(e=>({...e, _isRecur:e.date!==iso})) }
+function saveEvent(){
+  const e={id:Date.now(),title:title.value.trim(),date:date.value,start:start.value,end:end.value,desc:desc.value.trim(),repeat:repeat.value};
+  if(!e.title||!e.date||!e.start)return alert('Preencha título, data e hora'); events.push(e); save(); title.value=''; desc.value=''; render();
+}
+function deleteEvent(id){events=events.filter(x=>x.id!==id); save(); render()}
+function render(){
+  document.getElementById('date').value=fmt(current);
+  currentLabel.textContent=current.toLocaleDateString('pt-BR', view==='month'?{month:'long',year:'numeric'}:{day:'2-digit',month:'long',year:'numeric'});
+  viewTitle.textContent=view==='day'?`Dia ${current.toLocaleDateString('pt-BR')}`:view==='week'?'Visão semanal':'Mês';
+  if(view==='day')renderDay(); if(view==='week')renderWeek(); if(view==='month')renderMonth(); renderList();
+}
+function viewEl(){return document.getElementById('view')}
+function renderDay(){
+  const iso=fmt(current), dayEvs=getEventsForDate(iso);
+  let h=`<div class="day-grid"><div class="hours">${Array.from({length:24},(_,i)=>`<div>${String(i).padStart(2,'0')}:00</div>`).join('')}</div><div class="slots">${Array.from({length:24},(_,i)=>`<div class="slot" onclick="pickTime(${i})"></div>`).join('')}`;
+  dayEvs.forEach(ev=>{
+    const [sh,sm]=ev.start.split(':').map(Number); const [eh,em]=ev.end.split(':').map(Number);
+    const top=sh*60+sm, height=Math.max(24,(eh*60+em)-(sh*60+sm));
+    h+=`<div class="event ${ev._isRecur?'recur':''}" style="top:${top}px;height:${height}px" onclick="deleteEvent(${ev.id})"><b>${ev.title}</b> ${ev._isRecur?'↻':''}<br>${ev.start}-${ev.end}</div>`;
+  });
+  h+='</div></div>'; viewEl().innerHTML=h; count.textContent=`${dayEvs.length} eventos`;
+}
+function renderWeek(){
+  const start=new Date(current); start.setDate(current.getDate()-current.getDay());
+  let h='<div class="week-grid"><div class="week-head"></div>';
+  for(let i=0;i<7;i++){let d=new Date(start);d.setDate(start.getDate()+i);h+=`<div class="week-head">${d.toLocaleDateString('pt-BR',{weekday:'short'})}<br>${d.getDate()}</div>`}
+  h+='</div><div class="week-grid"><div class="hours">'+Array.from({length:24},(_,i)=>`<div>${String(i).padStart(2,'0')}</div>`).join('')+'</div>';
+  for(let i=0;i<7;i++){let d=new Date(start);d.setDate(start.getDate()+i);let iso=fmt(d);let dayEvs=getEventsForDate(iso);
+    h+=`<div class="slots">${Array.from({length:24},()=>`<div class="slot"></div>`).join('')}${dayEvs.map(ev=>{
+      const [sh,sm]=ev.start.split(':').map(Number); const [eh,em]=ev.end.split(':').map(Number);
+      const top=sh*60+sm; const height=Math.max(20,(eh*60+em)-(sh*60+sm));
+      return `<div class="event ${ev._isRecur?'recur':''}" style="top:${top}px;height:${height}px;font-size:10px" onclick="deleteEvent(${ev.id})">${ev.title}</div>`
+    }).join('')}</div>`;
+  }
+  h+='</div>'; viewEl().innerHTML=h;
+}
+function renderMonth(){
+  const y=current.getFullYear(), m=current.getMonth(), first=new Date(y,m,1).getDay(), days=new Date(y,m+1,0).getDate();
+  let h='<div class="month-grid">'+['dom','seg','ter','qua','qui','sex','sáb'].map(d=>`<div class="week-head">${d}</div>`).join('');
+  for(let i=0;i<first;i++)h+='<div class="month-cell"></div>';
+  for(let d=1;d<=days;d++){let iso=`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;let dayEvs=getEventsForDate(iso);
+    h+=`<div class="month-cell" onclick="current=new Date(${y},${m},${d});setView('day')"><span style="font-size:12px;color:var(--muted)">${d}</span>${dayEvs.slice(0,3).map(e=>`<div class="dot">${e.start} ${e.title} ${e._isRecur?'↻':''}</div>`).join('')}${dayEvs.length>3?`<div class="dot">+${dayEvs.length-3}</div>`:''}</div>`;
+  }
+  h+='</div>'; viewEl().innerHTML=h;
+}
+function renderList(){
+  const iso=fmt(current), filtered=getEventsForDate(iso).sort((a,b)=>a.start.localeCompare(b.start));
+  list.innerHTML=filtered.length?filtered.map(e=>`<div style="padding:10px;border:1px solid var(--line);border-radius:12px;margin-bottom:8px"><b>${e.start} ${e.title} ${e._isRecur?'↻ semanal':''}</b><br><small style="color:var(--muted)">${e.desc||''} • base ${e.date}</small><br><a href="#" onclick="deleteEvent(${e.id});return false" style="color:#ef4444;font-size:12px">excluir série</a></div>`).join(''):'<small style="color:var(--muted)">Sem eventos neste dia</small>';
+}
+function pickTime(h){start.value=String(h).padStart(2,'0')+':00';end.value=String(h+1).padStart(2,'0')+':00';}
+function clearAll(){if(confirm('Apagar tudo?')){events=[];save();render()}}
+function exportJSON(){const blob=new Blob([JSON.stringify(events,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='agenda-astryx.json';a.click()}
+function exportICS(){
+  let ics='BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Astryx//Agenda//PT\n';
+  events.forEach(ev=>{
+    const dt = ev.date.replace(/-/g,'');
+    const s = ev.start.replace(':',''); const e = ev.end.replace(':','');
+    const rrule = ev.repeat==='weekly'?`RRULE:FREQ=WEEKLY\n`:'';
+    ics+=`BEGIN:VEVENT\nUID:${ev.id}@astryx\nDTSTART:${dt}T${s}00\nDTEND:${dt}T${e}00\nSUMMARY:${ev.title}\nDESCRIPTION:${ev.desc||''}\n${rrule}END:VEVENT\n`;
+  });
+  ics+='END:VCALENDAR'; const blob=new Blob([ics],{type:'text/calendar'}); const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='agenda-astryx.ics';a.click();
+}
+function importJSON(e){
+  const file=e.target.files[0]; if(!file)return;
+  const reader=new FileReader(); reader.onload=()=>{
+    try{const data=JSON.parse(reader.result); if(Array.isArray(data)){events=data; save(); render(); alert('Importado!')}}catch{alert('JSON inválido')}
+  }; reader.readAsText(file);
+}
+render();
+</script>
+</body>
+</html>
